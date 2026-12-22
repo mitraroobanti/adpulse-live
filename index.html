@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AdPulse Live | Kolkata Air-to-City Ad Simulator</title>
+
+    <!-- Leaflet CSS for Interactive Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { display: flex; height: 100vh; background: #0f172a; color: #f8fafc; overflow: hidden; }
+
+        /* Sidebar Control Panel */
+        #sidebar {
+            width: 340px;
+            background: #1e293b;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            border-right: 1px solid #334155;
+            overflow-y: auto;
+            z-index: 1000;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #334155; padding-bottom: 12px; }
+        .brand h1 { font-size: 20px; color: #38bdf8; }
+        .badge { background: #0284c7; font-size: 11px; padding: 2px 8px; border-radius: 12px; color: white; font-weight: bold; }
+
+        .control-box { background: #0f172a; padding: 14px; border-radius: 10px; border: 1px solid #334155; }
+        .control-box label { font-size: 13px; font-weight: 600; color: #94a3b8; display: block; margin-bottom: 8px; }
+        .control-box input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+        .control-box select { width: 100%; padding: 8px; border-radius: 6px; background: #1e293b; color: white; border: 1px solid #475569; cursor: pointer; }
+
+        .time-display { text-align: center; font-size: 16px; font-weight: bold; color: #facc15; margin-top: 6px; }
+
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .stat-card { background: #0f172a; padding: 12px; border-radius: 8px; border: 1px solid #334155; text-align: center; }
+        .stat-card .val { font-size: 20px; font-weight: bold; color: #38bdf8; }
+        .stat-card .lbl { font-size: 11px; color: #94a3b8; margin-top: 4px; }
+
+        .tip-box { font-size: 12px; color: #cbd5e1; background: #1e3a5f; padding: 10px; border-radius: 8px; border-left: 4px solid #38bdf8; line-height: 1.5; }
+
+        /* Map Container */
+        #map { flex-grow: 1; height: 100%; }
+
+        /* Dark Mode Popup Styling */
+        .leaflet-popup-content-wrapper { background: #1e293b; color: #f8fafc; border-radius: 10px; border: 1px solid #38bdf8; }
+        .leaflet-popup-tip { background: #1e293b; }
+        .popup-title { font-size: 15px; font-weight: bold; color: #38bdf8; margin-bottom: 6px; }
+        .popup-row { font-size: 13px; margin: 4px 0; display: flex; justify-content: space-between; gap: 15px; }
+        .score-badge { background: #22c55e; color: #052e16; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+    <!-- Left Control Panel -->
+    <div id="sidebar">
+        <div class="brand">
+            <h1>AdPulse Live</h1>
+            <span class="badge">WebGIS Demo</span>
+        </div>
+
+        <div class="tip-box">
+            <strong>How to use:</strong> Click any road intersection or area near the airport on the map to simulate a live catchment radar ring, <strong>Visibility Score</strong>, and estimated reach.
+        </div>
+
+        <!-- Time of Day Slider -->
+        <div class="control-box">
+            <label>Time of Day (Traffic Flow Simulator):</label>
+            <input type="range" id="timeSlider" min="6" max="23" value="18" step="1">
+            <div class="time-display" id="timeLabel">06:00 PM (Peak Rush Hour)</div>
+        </div>
+
+        <!-- Budget Filter -->
+        <div class="control-box">
+            <label>Client Budget Filter:</label>
+            <select id="budgetFilter">
+                <option value="all">All Locations</option>
+                <option value="high">Premium (INR 5L+ / month)</option>
+                <option value="mid">Mid-Range (INR 2L - 5L / month)</option>
+                <option value="budget">Budget Friendly (Below INR 2L)</option>
+            </select>
+        </div>
+
+        <!-- Live Stats -->
+        <div class="stat-grid">
+            <div class="stat-card">
+                <div class="val" id="totalSpots">6</div>
+                <div class="lbl">Active Spots</div>
+            </div>
+            <div class="stat-card">
+                <div class="val" id="avgReach">1.2L+</div>
+                <div class="lbl">Avg. Daily Reach</div>
+            </div>
+        </div>
+
+        <div style="margin-top: auto; font-size: 11px; color: #64748b; text-align: center;">
+            Built for OOH &amp; Airport Corridor Analytics<br>Kolkata | VIP Road - EM Bypass - Sector V
+        </div>
+    </div>
+
+    <!-- Interactive Map -->
+    <div id="map"></div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // 1. Initialize Dark Mode Map centered on Kolkata Air-to-City Corridor
+        const map = L.map('map').setView([22.6050, 88.4250], 12);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &amp; CARTO',
+            maxZoom: 19
+        }).addTo(map);
+
+        // 2. Sample Hoarding & Airport Corridor Data
+        const adSpots = [
+            { name: "Kolkata Airport (CCU) Arrival Exit", lat: 22.6531, lng: 88.4467, baseReach: 165000, score: 98, budget: "high", cost: "INR 8.5L/mo", type: "Digital LED Billboards" },
+            { name: "VIP Road - Kaikhali Junction", lat: 22.6258, lng: 88.4310, baseReach: 140000, score: 93, budget: "high", cost: "INR 6.0L/mo", type: "Unipole Hoarding" },
+            { name: "Ultadanga HUDCO Crossing", lat: 22.5930, lng: 88.3950, baseReach: 125000, score: 89, budget: "mid", cost: "INR 4.2L/mo", type: "Large Rooftop Banner" },
+            { name: "Salt Lake Sector V (College More)", lat: 22.5735, lng: 88.4331, baseReach: 110000, score: 91, budget: "high", cost: "INR 5.5L/mo", type: "3D LED Screen" },
+            { name: "EM Bypass - Chingrighata Flyover", lat: 22.5594, lng: 88.4112, baseReach: 150000, score: 95, budget: "mid", cost: "INR 4.8L/mo", type: "Highway Gantry" },
+            { name: "New Town - Eco Park Gate 2", lat: 22.6001, lng: 88.4682, baseReach: 75000, score: 82, budget: "budget", cost: "INR 1.8L/mo", type: "Bus Shelter Panel" }
+        ];
+
+        let markersLayer = L.layerGroup().addTo(map);
+        let testCircle = null;
+
+        // Traffic Multiplier based on Time of Day
+        function getMultiplier(hour) {
+            if ((hour >= 8 && hour <= 11) || (hour >= 17 && hour <= 21)) return { mult: 1.35, label: "Peak Rush Hour", color: "#ef4444" };
+            if (hour >= 12 && hour <= 16) return { mult: 0.95, label: "Moderate Traffic", color: "#facc15" };
+            return { mult: 0.55, label: "Low Traffic", color: "#38bdf8" };
+        }
+
+        // Format number to Indian Lakh/K
+        function formatReach(num) {
+            return num >= 100000 ? (num / 100000).toFixed(2) + "L" : (num / 1000).toFixed(1) + "K";
+        }
+
+        // Render Markers based on Slider & Budget Filter
+        function updateMap() {
+            markersLayer.clearLayers();
+            const hour = parseInt(document.getElementById('timeSlider').value);
+            const filter = document.getElementById('budgetFilter').value;
+            const timeInfo = getMultiplier(hour);
+
+            // Update Time Label
+            const ampm = hour >= 12 ? "PM" : "AM";
+            const displayHour = hour > 12 ? hour - 12 : hour;
+            document.getElementById('timeLabel').innerText = `${displayHour}:00 ${ampm} (${timeInfo.label})`;
+            document.getElementById('timeLabel').style.color = timeInfo.color;
+
+            let visibleCount = 0;
+            let totalReachSum = 0;
+
+            adSpots.forEach(spot => {
+                if (filter !== "all" && spot.budget !== filter) return;
+                visibleCount++;
+                const liveReach = Math.round(spot.baseReach * timeInfo.mult);
+                totalReachSum += liveReach;
+
+                // Animated Outer Ring
+                L.circle([spot.lat, spot.lng], {
+                    radius: 400 * timeInfo.mult,
+                    color: timeInfo.color,
+                    fillColor: timeInfo.color,
+                    fillOpacity: 0.18,
+                    weight: 1.5
+                }).addTo(markersLayer);
+
+                // Center Marker
+                const marker = L.circleMarker([spot.lat, spot.lng], {
+                    radius: 8,
+                    fillColor: "#38bdf8",
+                    color: "#ffffff",
+                    weight: 2,
+                    fillOpacity: 1
+                }).addTo(markersLayer);
+
+                marker.bindPopup(`
+                    <div class="popup-title">${spot.name}</div>
+                    <div class="popup-row"><span>Media Type:</span> <b>${spot.type}</b></div>
+                    <div class="popup-row"><span>Est. Live Reach:</span> <b>${formatReach(liveReach)}/day</b></div>
+                    <div class="popup-row"><span>Est. Cost:</span> <b>${spot.cost}</b></div>
+                    <div class="popup-row"><span>Visibility Score:</span> <span class="score-badge">${spot.score}/100</span></div>
+                `);
+            });
+
+            document.getElementById('totalSpots').innerText = visibleCount;
+            document.getElementById('avgReach').innerText = visibleCount > 0 ? formatReach(totalReachSum / visibleCount) : "0";
+        }
+
+        // Click-to-Test Any Custom Location on the Map
+        map.on('click', function(e) {
+            const { lat, lng } = e.latlng;
+            const hour = parseInt(document.getElementById('timeSlider').value);
+            const timeInfo = getMultiplier(hour);
+
+            // Remove previous test radar circle
+            if (testCircle) map.removeLayer(testCircle);
+
+            // Draw new Radar Ring
+            testCircle = L.circle([lat, lng], {
+                radius: 500,
+                color: '#22c55e',
+                fillColor: '#22c55e',
+                fillOpacity: 0.25,
+                dashArray: '5, 5'
+            }).addTo(map);
+
+            // Simulated GIS Calculation based on coordinates
+            const randomScore = Math.floor(65 + Math.random() * 28);
+            const estReach = Math.round((45000 + Math.random() * 75000) * timeInfo.mult);
+
+            L.popup()
+                .setLatLng([lat, lng])
+                .setContent(`
+                    <div class="popup-title">Custom Spot Test</div>
+                    <div class="popup-row"><span>Coordinates:</span> <b>${lat.toFixed(4)}, ${lng.toFixed(4)}</b></div>
+                    <div class="popup-row"><span>Est. Daily Reach:</span> <b>${formatReach(estReach)}</b></div>
+                    <div class="popup-row"><span>Visibility Score:</span> <span class="score-badge">${randomScore}/100</span></div>
+                    <div style="font-size:11px; color:#94a3b8; margin-top:6px;">500m Radar Catchment Zone active.</div>
+                `)
+                .openOn(map);
+        });
+
+        // Event Listeners
+        document.getElementById('timeSlider').addEventListener('input', updateMap);
+        document.getElementById('budgetFilter').addEventListener('change', updateMap);
+
+        // Initial Load
+        updateMap();
+    </script>
+</body>
+</html>
