@@ -110,10 +110,11 @@
         // 1. Initialize Dark Mode Map centered on Kolkata Air-to-City Corridor
         const map = L.map('map').setView([22.6050, 88.4250], 12);
 
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '&copy; OpenStreetMap contributors',
-            maxZoom: 19
-        }).addTo(map);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri',
+    maxZoom: 19
+}).addTo(map);
+
 
         // 2. Sample Hoarding & Airport Corridor Data
         const adSpots = [
